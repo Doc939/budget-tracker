@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.vercel/
+.env*
+!.env.example
+*.tsbuildinfo
+coverage/
+test-results/
+playwright-report/
+# local AI working notes (contain private paths)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
