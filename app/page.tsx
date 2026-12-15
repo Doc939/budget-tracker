@@ -58,12 +58,12 @@ function Welcome({ create, signOut, error }: { create: (name: string, member: st
     <div className="acts"><button type="button" className="text" onClick={signOut}>Abmelden</button></div></main>;
 }
 
-export default function Page() { return <><Splash /><BudgetApp /></>; }
+export default function Page() { const [ready, setReady] = useState(false); const onReady = useCallback(() => setReady(true), []); return <><Splash ready={ready} /><BudgetApp onReady={onReady} /></>; }
 
-function BudgetApp() {
+function BudgetApp({ onReady }: { onReady: () => void }) {
   const [client, setClient] = useState<SupabaseClient | null>(null); const [configError, setConfigError] = useState('');
   const [session, setSession] = useState<Session | null>(null); const [authReady, setAuthReady] = useState(false); const [recovery, setRecovery] = useState(false);
-  const [groups, setGroups] = useState<GroupSummary[]>([]); const [snapshot, setSnapshot] = useState<Snapshot | null>(null); const [loading, setLoading] = useState(false); const [loadError, setLoadError] = useState(''); const [invitePending, setInvitePending] = useState(false);
+  const [groups, setGroups] = useState<GroupSummary[]>([]); const [snapshot, setSnapshot] = useState<Snapshot | null>(null); const [loading, setLoading] = useState(true); const [loadError, setLoadError] = useState(''); const [invitePending, setInvitePending] = useState(false);
   const [tab, setTab] = useState<Tab>('monat'); const [month, setMonth] = useState(currentMonth()); const [filter, setFilter] = useState('alle'); const [plan, setPlan] = useState<'ziele' | 'ideen'>('ziele'); const [picked, setPicked] = useState<string[]>([]); const [seen, setSeenState] = useState(true);
   const [stack, setStack] = useState<SheetPage[]>([]); const [closing, setClosing] = useState(false); const [busy, setBusy] = useState(false); const [sheetError, setSheetError] = useState('');
   const [toast, setToast] = useState<{ id: number; message: string; undo?: () => void } | null>(null);
@@ -82,7 +82,7 @@ function BudgetApp() {
     fetch('/api/config', { cache: 'no-store' }).then(async response => { if (!response.ok) throw new Error('Die Verbindung zur Datenbank ist noch nicht eingerichtet.'); return response.json(); }).then(async config => {
       if (!active) return; if (!config.url || !config.key) throw new Error('Die Verbindung zur Datenbank ist noch nicht eingerichtet.');
       const db = createClient(config.url, config.key); setClient(db);
-      const { data: { subscription } } = db.auth.onAuthStateChange((event, currentSession) => { if (!active) return; if (event === 'PASSWORD_RECOVERY') setRecovery(true); if (event === 'SIGNED_OUT') setRecovery(false); if (authUser.current !== (currentSession?.user.id || null)) { authUser.current = currentSession?.user.id || null; authGeneration.current++; groupRequest.current++; currentGroup.current = null; setSnapshot(null); setGroups([]); closeSheet(); setToast(null); setLoading(false); } setSession(currentSession); setAuthReady(true); });
+      const { data: { subscription } } = db.auth.onAuthStateChange((event, currentSession) => { if (!active) return; if (event === 'PASSWORD_RECOVERY') setRecovery(true); if (event === 'SIGNED_OUT') setRecovery(false); if (authUser.current !== (currentSession?.user.id || null)) { authUser.current = currentSession?.user.id || null; authGeneration.current++; groupRequest.current++; currentGroup.current = null; setSnapshot(null); setGroups([]); closeSheet(); setToast(null); setLoading(!!currentSession); } setSession(currentSession); setAuthReady(true); });
       unsubscribe = () => subscription.unsubscribe();
       const authRequest = authGeneration.current; const { data: { session: currentSession }, error } = await db.auth.getSession(); if (error) throw error;
       if (active && authRequest === authGeneration.current) { authUser.current = currentSession?.user.id || null; setSession(currentSession); setAuthReady(true); }
@@ -148,6 +148,10 @@ function BudgetApp() {
     } finally { mutationBusy.current = false; }
   }, [client, acceptSnapshot]);
   const summary = useMemo(() => snapshot ? calculateMonth(snapshot, month) : null, [snapshot, month]);
+
+  // Die Startanimation gibt die App erst frei, wenn der richtige Bildschirm feststeht.
+  const settled = !!configError || !!loadError || !!snapshot || (authReady && (!session || recovery || !loading));
+  useEffect(() => { if (settled) onReady(); }, [settled, onReady]);
 
   if (configError) return <main id="main" className="gate" tabIndex={-1}><div className="mark" aria-hidden="true" /><h1>Gerade nicht erreichbar</h1><p className="lead">{configError}</p><button type="button" className="btn" onClick={() => window.location.reload()}>Noch einmal versuchen</button></main>;
   const waiting = <div className="wait" role="status"><span className="spin" aria-hidden="true" />Dein Budget wird geladen</div>;
