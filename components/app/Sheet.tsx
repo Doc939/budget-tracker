@@ -35,7 +35,7 @@ export function Sheet({ stack, closing, busy, error, fail, back, onCloseStart, o
   const top = stack.at(-1)?.key;
   useLayoutEffect(() => {
     const node = dialog.current; if (!node) return;
-    if (stack.length && !node.open) { opener.current = document.activeElement as HTMLElement; dirty.current = false; setP(0); node.showModal(); spring(1); }
+    if (stack.length && !node.open) { opener.current = document.activeElement as HTMLElement; dirty.current = false; setP(0); const y = window.scrollY; node.showModal(); if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' }); spring(1); }
     const step = Math.sign(stack.length - depth.current); const page = panel.current?.querySelector<HTMLElement>('.page-in:not([hidden])');
     if (page && depth.current && stack.length && step && !calm()) page.querySelector('.db')?.animate([{ opacity: 0, transform: `translateX(${step * 36}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)' });
     if (page && !page.contains(document.activeElement)) page.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
@@ -46,6 +46,20 @@ export function Sheet({ stack, closing, busy, error, fail, back, onCloseStart, o
     else if (stack.length && dialog.current?.open && motion.current.p < 1) spring(1, motion.current.v);
   }, [closing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => halt(), []);
+  // Der Hintergrund scrollt nicht mit: Wischen zählt nur, wo im Fenster wirklich etwas zu scrollen ist.
+  useEffect(() => {
+    const node = dialog.current; if (!node) return;
+    const hold = (e: TouchEvent) => {
+      if (!e.cancelable || e.touches.length > 1) return;
+      for (let el = e.target as HTMLElement | null; el && el !== node; el = el.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(el);
+        if ((/auto|scroll/.test(overflowY) && el.scrollHeight > el.clientHeight) || (/auto|scroll/.test(overflowX) && el.scrollWidth > el.clientWidth)) return;
+      }
+      e.preventDefault();
+    };
+    node.addEventListener('touchmove', hold, { passive: false });
+    return () => node.removeEventListener('touchmove', hold);
+  }, []);
   // Tastatur auf dem Handy: Fenster und Speichern-Knopf bleiben darüber sichtbar.
   useEffect(() => { const view = window.visualViewport; if (!view) return; const fit = () => { const keyboard = innerHeight - view.height > 80; dialog.current?.style.setProperty('--vv', keyboard ? `${view.height}px` : '100dvh'); dialog.current?.style.setProperty('--kb', keyboard ? `${Math.max(0, innerHeight - view.height - view.offsetTop)}px` : '0px'); }; view.addEventListener('resize', fit); return () => view.removeEventListener('resize', fit); }, []);
 
