@@ -1,4 +1,4 @@
-# Budget Tracker – Backend contract
+# Sakinly Budget – Backend contract
 
 Authoritative implementation: `lib/types.ts`, `lib/domain.ts`, `db/schema.sql`. All amounts are **integer cents**, all user-entered dates `YYYY-MM-DD`, accounting periods `YYYY-MM`. EUR only. The browser gets public connection configuration from `/api/config`; no privileged backend key is necessary.
 
@@ -21,10 +21,14 @@ Unless specified, payload includes `group_id`, mutation returns the **redacted S
 | `leave_group` | none | `{left:true}`; owner cannot leave |
 | save_entry | entry:{id?,version?,target_member_id?,kind,scope,title,category,notes,visibility,amount_cents,date,recurrence,end_date?,installment_count,allocation_mode?,shares} | target_member_id is allowed only when an owner/manager creates a new personal entry for an active group member; DB assigns and preserves owner_member_id. Owners/managers may edit another member's personal entry without reassigning it; private entries preserve their description and visibility server-side. Owners/managers may edit shared expenses and shares. Shared entries remain group-visible expenses.
 | `archive_entry` | `entry_id,version` | Creator, or owner/manager for shared; recurring templates stop after current month; once/instalment obligations and history remain |
+| `delete_entry` | `entry_id,version` | Creator, or owner/manager for shared; only without active payments or links, and not for recurring entries or instalment plans that started before the current month |
+| `restore_entry` | `entry_id` | Brings back a deleted entry or undoes an archive that has not taken effect yet |
+| `close_month` | `month,rest_cents,goal_id?` | Actor's own month; carries the rest over, or books it as one contribution to the goal. Replaces an earlier closing of the same month |
+| `void_month_closing` | `closing_id` | Own closing only; also voids its contribution |
 | `add_payment` | `entry_id,amount_cents,date,period` | Actor's payment to supplier / receipt of income; bounded by period outstanding; no recording on behalf of someone else |
 | `void_payment` | `id` or `payment_id` | Original payer only; retained with `voided_at` |
-| `add_settlement` | `to_member_id,amount_cents,date` | Actor pays another member; this is not supplier payment |
-| `void_settlement` | `id` or `settlement_id` | Original sender only |
+| `add_settlement` | `to_member_id,amount_cents,date` | Actor pays another member; this is not supplier payment. With `from_member_id` set, the actor confirms money they received; `to_member_id` must then be the actor |
+| `void_settlement` | `id` or `settlement_id` | Original sender, or the member who recorded it |
 | `save_goal` | `goal:{id?,version?,name,target_cents,due_date?,monthly_plan?,linked_entry_id?,cycle_period?}` | Shared goal; recurring reserve plans link to one active recurring shared expense. The server derives the next unpaid cycle, amount and due date. |
 | `archive_goal` | `goal_id,version?` | Preserves contributions |
 | `add_contribution` | `goal_id,amount_cents,date,type?,cycle_period?` | Actor's reservation; linked plans require the current cycle token and accept monthly contributions only from selected members. Sonderzahlungen may be entered by any active member. |

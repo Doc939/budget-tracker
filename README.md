@@ -1,14 +1,25 @@
+<img src="docs/icon.png" alt="" width="72">
+
 # Sakinly Budget – shared household budget
 
 A budget app for households and shared flats: personal income and expenses, shared costs split fairly,
 bills with individual instalments, settle-up suggestions, debts, savings goals and a what-if planner.
 In daily use by a real household since November 2026. UI in German.
 
-![Sign-in screen](docs/login.jpg)
+**Status:** version 1.0, finished and in use. Part of the Sakinly app family.
+
+| Overview | Guided entry | Settle up |
+| --- | --- | --- |
+| ![Overview with the amount that is free to spend](docs/overview.jpg) | ![Choosing what to enter](docs/new-entry.jpg) | ![Who owes whom](docs/settle-up.jpg) |
+
+Screenshots show invented data.
 
 ## Features
 
-- **Personal budgets** – income and expenses per member, monthly, quarterly, half-yearly or yearly.
+- **Free to spend** – one number per person: income plus carry-over, minus costs and savings.
+- **Guided entry** – the plus button asks one simple question at a time.
+- **Month closing** – each member carries the rest into the next month or puts it into a savings goal.
+- **Personal budgets** – income and expenses per member, weekly, monthly, quarterly, half-yearly or yearly.
   Each entry is private or shared; for private entries other plain members only see the amount, not title or note
   (owner and managers see the details so they can keep the books).
 - **Shared expenses** – split equally or by fixed shares; the overview shows who pays what.
@@ -22,7 +33,7 @@ In daily use by a real household since November 2026. UI in German.
 - **Members** – one-time invite links, roles (owner, manager, member), leaving and rejoining keep history.
 - **Analysis export** – monthly totals per person as JSON, without booking details.
 - **AI access (MCP)** – an OAuth-protected MCP endpoint lets an AI assistant read the budget and
-  prepare bookings, which are always previewed before they are saved.
+  make entries with the rights of the signed-in user. Changes are previewed until the user confirms.
 - Installable as an app on the phone (PWA).
 
 ## Architecture
@@ -40,7 +51,8 @@ entries, membership periods and instalments are expanded per month by pure funct
 
 ```
 app/            page, API routes (/api/config, /api/mcp, OAuth)
-components/     larger views (debts, what-if planner, install button)
+components/     install button, startup animation, app icon
+components/app/ screens, sheets and forms
 lib/            domain logic and its tests, RPC client, MCP tools
 db/             schema, security and idempotency tests (SQL)
 supabase/       migrations
