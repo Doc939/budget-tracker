@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { makeClientId, validRedirect } from '@/lib/mcp/oauth';
+import { makeClientId } from '@/lib/mcp/oauth';
+import { validRedirect } from '@/lib/mcp/redirect';
 export const dynamic = 'force-dynamic';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 export const OPTIONS = () => new NextResponse(null, { status: 204, headers: cors });

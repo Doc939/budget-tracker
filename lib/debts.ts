@@ -2,8 +2,8 @@
 // Quellen: (1) Forderungen aus gemeinsamen Ausgaben (Zahler finanziert Anteile anderer),
 // (2) manuelle Schuldposten. Verrechnungen reduzieren Posten ohne Geldfluss,
 // Zahlungen (Settlements / debt_payments) sind tatsächliche Geldflüsse.
-import { occurrencesForMonth, splitWeighted } from './domain';
-import type { Snapshot } from './types';
+import { occurrencesForMonth, splitWeighted, weeklyPaymentShares } from './domain';
+import type { Share, Snapshot } from './types';
 
 export type DebtStatus = 'offen' | 'teilweise beglichen' | 'beglichen';
 export interface DebtItem {
@@ -19,7 +19,8 @@ export interface OffsetProposal { member_a: string; member_b: string; amount_cen
 const party = (memberId: string | null, name: string | null) => memberId || `ext:${name || 'Extern'}`;
 const statusOf = (original: number, remaining: number): DebtStatus => remaining <= 0 ? 'beglichen' : remaining < original ? 'teilweise beglichen' : 'offen';
 
-export function debtItems(snapshot: Snapshot): DebtItem[] {
+/** `surplus` sammelt auf Wunsch Erstattungen, denen kein offener Posten (mehr) gegenübersteht. */
+export function debtItems(snapshot: Snapshot, surplus?: { from: string; to: string; amount_cents: number; date: string }[]): DebtItem[] {
   const debts = (snapshot.debts || []).filter(d => !d.archived_at);
   const linked = new Set(debts.filter(d => d.linked_entry_id && d.debtor_member_id && d.creditor_member_id).map(d => `${d.linked_entry_id}|${d.debtor_member_id}|${d.creditor_member_id}`));
   const raw: Omit<DebtItem, 'offset_cents' | 'paid_cents' | 'remaining_cents' | 'status'>[] = [];
@@ -31,10 +32,12 @@ export function debtItems(snapshot: Snapshot): DebtItem[] {
       if (!occ || !occ.shares.some(s => s.amount_cents > 0)) continue;
       const payments = snapshot.payments.filter(p => p.entry_id === entry.id && p.period === period && (occurrenceId ? p.occurrence_id === occurrenceId : !p.occurrence_id) && !p.voided_at);
       const byPayer = new Map<string, { amount: number; date: string }>();
+      const weekly = new Map<string, Share[]>();
+      if (entry.recurrence === 'weekly') for (const { payment, shares } of weeklyPaymentShares(snapshot, entry, period)) weekly.set(payment.member_id, [...(weekly.get(payment.member_id) || []), ...shares].reduce<Share[]>((list, share) => { const known = list.find(s => s.member_id === share.member_id); if (known) known.amount_cents += share.amount_cents; else list.push({ ...share }); return list; }, []));
       for (const p of payments) { const cur = byPayer.get(p.member_id); byPayer.set(p.member_id, { amount: (cur?.amount || 0) + p.amount_cents, date: cur && cur.date < p.date ? cur.date : p.date }); }
       for (const [payer, { amount, date }] of byPayer) {
         // Der Zahler finanziert die Anteile aller anderen proportional zu den vereinbarten Anteilen.
-        const parts = splitWeighted(amount, occ.shares.map(s => ({ member_id: s.member_id, weight: s.amount_cents })));
+        const parts = weekly.get(payer) || splitWeighted(amount, occ.shares.map(s => ({ member_id: s.member_id, weight: s.amount_cents })));
         for (const part of parts) {
           if (part.member_id === payer || part.amount_cents <= 0) continue;
           if (linked.has(`${entry.id}|${part.member_id}|${payer}`)) continue; // manueller Posten ersetzt die automatische Forderung
@@ -59,6 +62,7 @@ export function debtItems(snapshot: Snapshot): DebtItem[] {
       if (item.debtor !== s.from_member_id || item.creditor !== s.to_member_id || item.remaining_cents <= 0) continue;
       const use = Math.min(left, item.remaining_cents); item.paid_cents += use; item.remaining_cents -= use; left -= use; item.status = statusOf(item.original_cents, item.remaining_cents);
     }
+    if (left > 0) surplus?.push({ from: s.from_member_id, to: s.to_member_id, amount_cents: left, date: s.date });
   }
   return items;
 }

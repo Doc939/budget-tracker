@@ -72,7 +72,7 @@ export function InstallAppButton({ compact = false }: { compact?: boolean }) {
       {showInstructions && (
         <div className="install-help" id="install-instructions" role="status">
           <div className="install-help-head">
-            <strong>zusammen. zum Startbildschirm</strong>
+            <strong>Sakinly Budget zum Startbildschirm</strong>
             <button
               type="button"
               className="install-help-close"

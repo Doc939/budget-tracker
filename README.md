@@ -1,4 +1,4 @@
-# zusammen. – shared household budget
+# Sakinly Budget – shared household budget
 
 A budget app for households and shared flats: personal income and expenses, shared costs split fairly,
 bills with individual instalments, settle-up suggestions, debts, savings goals and a what-if planner.

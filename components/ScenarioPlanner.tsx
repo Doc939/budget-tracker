@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState, type FormEvent } from 'react';
-import { Archive, CheckCircle2, Pencil, Plus, X } from 'lucide-react';
+import { Archive, CheckCircle2, Pencil, Plus } from 'lucide-react';
+import { FormShell, Modal } from './Dialog';
 import { calculateMonth, formatMoney, occurrencesForMonth, parseMoney, splitEqual } from '../lib/domain';
 import { calculateScenarioMonth } from '../lib/scenario';
 import type { Entry, PlanItem, Snapshot, Share } from '../lib/types';
@@ -31,7 +32,7 @@ type Props = {
 };
 
 const recurrenceText: Record<Entry['recurrence'], string> = {
-  once: 'Einmalig', monthly: 'Monatlich', quarterly: 'Vierteljährlich', semiannual: 'Halbjährlich', yearly: 'Jährlich',
+  once: 'Einmalig', weekly: 'Wöchentlich', monthly: 'Monatlich', quarterly: 'Vierteljährlich', semiannual: 'Halbjährlich', yearly: 'Jährlich',
 };
 const emptyForm = (month: string, members: string[]): DraftForm => ({
   kind: 'expense', scope: 'personal', title: '', amount: '', date: `${month}-01`, recurrence: 'once',
@@ -43,6 +44,7 @@ export function ScenarioPlanner({ snapshot, month, selectedIds, onToggle, onSave
   const [form, setForm] = useState<DraftForm | null>(null);
   const [editing, setEditing] = useState<PlanItem | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const activeMembers = snapshot.members.filter(member => member.status === 'active');
   const myRole = snapshot.members.find(member => member.id === snapshot.me)?.role;
   const displayAmount = (cents: number) => formatMoney(cents, snapshot.group.currency);
@@ -71,6 +73,7 @@ export function ScenarioPlanner({ snapshot, month, selectedIds, onToggle, onSave
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form) return;
+    setBusy(true);
     try {
       setError('');
       const title = form.title.trim();
@@ -115,7 +118,7 @@ export function ScenarioPlanner({ snapshot, month, selectedIds, onToggle, onSave
       setEditing(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Der optionale Posten konnte nicht gespeichert werden.');
-    }
+    } finally { setBusy(false); }
   };
 
   const toggleMember = (id: string) => setForm(current => current ? {
@@ -143,7 +146,7 @@ export function ScenarioPlanner({ snapshot, month, selectedIds, onToggle, onSave
           <div className="scenario-item-amount">{occurrence ? <><strong>{displayAmount(occurrence.amount_cents)}</strong><small>{split || 'Im ausgewählten Monat'}</small></> : <><strong>0,00 €</strong><small>Im ausgewählten Monat nicht fällig</small></>}</div>
         {(canActivate || ownsItem) && <div className="scenario-item-actions">{canActivate && <button className="btn ghost small" title="In den Bestand übernehmen" aria-label="In den Bestand übernehmen" onClick={() => onActivate(item)}><CheckCircle2 /></button>}{ownsItem && <><button className="btn ghost small" title="Bearbeiten" aria-label="Bearbeiten" onClick={() => startEdit(item)}><Pencil /></button><button className="btn ghost small" title="Archivieren" aria-label="Archivieren" onClick={() => onArchive(item)}><Archive /></button></>}</div>}
         </div>;
-      })}</div> : <div className="empty-state"><strong>Noch keine optionalen Posten</strong><p>Lege einen Kandidaten an, vergleiche den Monatsrest und wähle dann aus, ob er in die Rechnung soll.</p></div>}
+      })}</div> : <div className="empty"><h3>Noch keine optionalen Posten</h3><p>Lege einen Kandidaten an, vergleiche den Monatsrest und wähle dann aus, ob er in die Rechnung soll.</p></div>}
       {planItems.length > 0 && <div className="scenario-members"><h3>Auswirkung je Person</h3><div className="table-wrap"><table><thead><tr><th>Person</th><th>Normaler Rest</th><th>Mit Optionen</th><th>Veränderung</th></tr></thead><tbody>{snapshot.members.map(member => {
         const before = base.members.find(row => row.member_id === member.id)?.planned_remaining || 0;
         const after = scenario.members.find(row => row.member_id === member.id)?.planned_remaining || 0;
@@ -151,21 +154,19 @@ export function ScenarioPlanner({ snapshot, month, selectedIds, onToggle, onSave
       })}</tbody></table></div></div>}
     </div>
 
-    {form && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setForm(null); }}><div className="modal card scenario-modal" role="dialog" aria-modal="true" aria-labelledby="scenario-form-title">
-      <div className="modal-head"><div><h2 id="scenario-form-title">{editing ? 'Optionalen Posten bearbeiten' : 'Optionalen Posten vormerken'}</h2><p>Er wird separat gespeichert und zählt erst mit, wenn du ihn anhakst.</p></div><button className="icon-btn" onClick={() => setForm(null)} aria-label="Schließen"><X /></button></div>
-      <form onSubmit={submit} className="form-grid">
-        <label>Bezeichnung<input autoFocus maxLength={100} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} required /></label>
-        <div className="form-row"><label>Art<select value={form.kind} onChange={event => setForm({ ...form, kind: event.target.value as DraftForm['kind'], scope: event.target.value === 'income' ? 'personal' : form.scope })}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label><label>Gesamtbetrag (€)<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} required /></label></div>
-        <div className="form-row"><label>Startdatum<input type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} required /></label><label>Auf wie viele Monatsraten?<input type="number" min="1" max="60" step="1" value={form.installmentCount} onChange={event => setForm({ ...form, installmentCount: event.target.value })} /><small>1 = voller Betrag, 2 = Hälfte, 4 = Viertel pro Monat.</small></label></div>
-        {Number(form.installmentCount) <= 1 && <label>Wiederholung<select value={form.recurrence} onChange={event => setForm({ ...form, recurrence: event.target.value as Entry['recurrence']})}><option value="once">Einmalig</option><option value="monthly">Monatlich</option><option value="quarterly">Vierteljährlich</option><option value="semiannual">Halbjährlich</option><option value="yearly">Jährlich</option></select></label>}
-        {form.kind === 'expense' && <label>Art der Aufteilung<select value={form.scope} onChange={event => setForm({ ...form, scope: event.target.value as DraftForm['scope'] })}><option value="personal">Persönlich</option><option value="shared">Gemeinsam teilen</option></select></label>}
+    {form && <Modal title={editing ? 'Optionalen Posten bearbeiten' : 'Optionalen Posten vormerken'} close={() => setForm(null)}>
+      <FormShell close={() => setForm(null)} busy={busy} error={error} submit={submit} label={editing ? 'Änderungen speichern' : 'Posten vormerken'}><div className="form-grid">
+        <p className="full help">Er wird separat gespeichert und zählt erst mit, wenn du ihn anhakst.</p>
+        <label className="full">Bezeichnung<input autoFocus maxLength={100} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} required /></label>
+        <label>Art<select value={form.kind} onChange={event => setForm({ ...form, kind: event.target.value as DraftForm['kind'], scope: event.target.value === 'income' ? 'personal' : form.scope })}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label><label>Gesamtbetrag (€)<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} required /></label>
+        <label>Startdatum<input type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} required /></label><label>Auf wie viele Monatsraten?<input type="number" min="1" max="60" step="1" value={form.installmentCount} onChange={event => setForm({ ...form, installmentCount: event.target.value })} /><small>1 = voller Betrag, 2 = Hälfte, 4 = Viertel pro Monat.</small></label>
+        {Number(form.installmentCount) <= 1 && <label className="full">Wiederholung<select value={form.recurrence} onChange={event => setForm({ ...form, recurrence: event.target.value as Entry['recurrence']})}><option value="once">Einmalig</option><option value="monthly">Monatlich</option><option value="quarterly">Vierteljährlich</option><option value="semiannual">Halbjährlich</option><option value="yearly">Jährlich</option></select></label>}
+        {form.kind === 'expense' && <label className="full">Art der Aufteilung<select value={form.scope} onChange={event => setForm({ ...form, scope: event.target.value as DraftForm['scope'] })}><option value="personal">Persönlich</option><option value="shared">Gemeinsam teilen</option></select></label>}
         {form.scope === 'shared' && form.kind === 'expense' && <>
-          <label>Verteilung<select value={form.shareMode} onChange={event => setForm({ ...form, shareMode: event.target.value as ShareMode })}><option value="all">Alle aktiven Mitglieder, gleichmäßig</option><option value="selected_equal">Ausgewählte Mitglieder, gleichmäßig</option><option value="selected_fixed">Feste Beträge je Mitglied</option></select></label>
-          {form.shareMode !== 'all' && <div className="scenario-member-select"><strong>Wer trägt den Posten?</strong>{activeMembers.map(member => <label key={member.id} className="scenario-member-option"><input type="checkbox" checked={form.selectedMembers.includes(member.id)} onChange={() => toggleMember(member.id)} /><span>{member.name}</span>{form.shareMode === 'selected_fixed' && form.selectedMembers.includes(member.id) && <input aria-label={`Fester Betrag für ${member.name}`} type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="€" value={form.fixedAmounts[member.id] || ''} onChange={event => setForm({ ...form, fixedAmounts: { ...form.fixedAmounts, [member.id]: event.target.value } })} />}</label>)}</div>}
+          <label className="full">Verteilung<select value={form.shareMode} onChange={event => setForm({ ...form, shareMode: event.target.value as ShareMode })}><option value="all">Alle aktiven Mitglieder, gleichmäßig</option><option value="selected_equal">Ausgewählte Mitglieder, gleichmäßig</option><option value="selected_fixed">Feste Beträge je Mitglied</option></select></label>
+          {form.shareMode !== 'all' && <div className="full scenario-member-select"><strong>Wer trägt den Posten?</strong>{activeMembers.map(member => <label key={member.id} className="scenario-member-option"><input type="checkbox" checked={form.selectedMembers.includes(member.id)} onChange={() => toggleMember(member.id)} /><span>{member.name}</span>{form.shareMode === 'selected_fixed' && form.selectedMembers.includes(member.id) && <input aria-label={`Fester Betrag für ${member.name}`} type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="€" value={form.fixedAmounts[member.id] || ''} onChange={event => setForm({ ...form, fixedAmounts: { ...form.fixedAmounts, [member.id]: event.target.value } })} />}</label>)}</div>}
         </>}
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="modal-actions"><button type="button" className="btn secondary" onClick={() => setForm(null)}>Abbrechen</button><button type="submit" className="btn">{editing ? 'Änderungen speichern' : 'Optionalen Posten speichern'}</button></div>
-      </form>
-    </div></div>}
+      </div></FormShell>
+    </Modal>}
   </div>;
 }

@@ -8,7 +8,7 @@ const R = 'r0000000-0000-0000-0000-000000000000', N = 'n0000000-0000-0000-0000-0
 function base(): Snapshot {
   return {
     group: { id: 'g', name: 'G', currency: 'EUR', created_by: R, created_at: '' }, me: R,
-    members: [{ id: R, user_id: 'u1', name: 'Rami', role: 'owner', status: 'active' }, { id: N, user_id: 'u2', name: 'Nicole', role: 'member', status: 'active' }],
+    members: [{ id: R, user_id: 'u1', name: 'Alex', role: 'owner', status: 'active' }, { id: N, user_id: 'u2', name: 'Sam', role: 'member', status: 'active' }],
     entries: [{ id: 'e1', owner_member_id: R, kind: 'expense', scope: 'shared', title: 'Einkauf', category: '', notes: '', visibility: 'group', amount_cents: 6000, date: '2026-11-28', recurrence: 'once', end_date: null, installment_count: 1, shares: [{ member_id: R, amount_cents: 3000 }, { member_id: N, amount_cents: 3000 }], allocation_mode: 'selected', archived_at: null, version: 1, created_at: '' }],
     payments: [{ id: 'p1', entry_id: 'e1', member_id: R, amount_cents: 6000, date: '2026-11-28', period: '2026-11', created_at: '' }],
     settlements: [], goals: [], contributions: [], activity: [], invites: [], revision: 1,
@@ -17,7 +17,7 @@ function base(): Snapshot {
   };
 }
 
-test('Verrechnungsvorschlag: Rami zahlt Nicole noch 20 €', () => {
+test('Verrechnungsvorschlag: Alex zahlt Sam noch 20 €', () => {
   const s = base();
   const items = debtItems(s);
   assert.equal(items.length, 2);

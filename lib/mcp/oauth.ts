@@ -26,9 +26,6 @@ export function unseal<T>(token: string): T | null {
 
 // Client-Registrierung ohne Datenbank: client_id = Daten + HMAC.
 export interface ClientInfo { r: string[]; n: string }
-export function validRedirect(uri: string): boolean {
-  try { const u = new URL(uri); return u.protocol === 'https:' || (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)); } catch { return false; }
-}
 export function makeClientId(info: ClientInfo): string { const payload = b64(Buffer.from(JSON.stringify(info))); return `${payload}.${sign(payload)}`; }
 export function readClientId(clientId: string): ClientInfo | null {
   const [payload, mac] = (clientId || '').split('.');

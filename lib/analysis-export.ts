@@ -1,4 +1,4 @@
-import { calculateMonth, currentMonth } from './domain';
+import { calculateMonth, currentMonth, freeMoney } from './domain';
 import type { Member, Snapshot } from './types';
 
 type MemberMonth = {
@@ -8,6 +8,8 @@ type MemberMonth = {
   plannedSharedExpenseShareCents: number;
   recordedReserveContributionsCents: number;
   plannedRemainingCents: number;
+  carriedOverFromPreviousMonthCents: number;
+  closingRestCents: number | null;
   recordedIncomeReceiptsCents: number;
   recordedSupplierPaymentsCents: number;
   recordedSettlementsSentCents: number;
@@ -73,6 +75,8 @@ export function buildAnalysisExport(snapshot: Snapshot, asOfMonth = currentMonth
         plannedSharedExpenseShareCents: budget.shared,
         recordedReserveContributionsCents: memberContributions.reduce((sum, contribution) => sum + contribution.amount_cents, 0),
         plannedRemainingCents: budget.planned_remaining,
+        carriedOverFromPreviousMonthCents: freeMoney(snapshot, month, budget.member_id, summary).carry,
+        closingRestCents: freeMoney(snapshot, month, budget.member_id, summary).closing?.rest_cents ?? null,
         recordedIncomeReceiptsCents: incomeReceiptsCents,
         recordedSupplierPaymentsCents: supplierPaymentsCents,
         recordedSettlementsSentCents: settlementsSentCents,
@@ -103,6 +107,7 @@ export function buildAnalysisExport(snapshot: Snapshot, asOfMonth = currentMonth
     definitions: {
       plannedAmounts: 'Monatliche Fälligkeiten aus den gespeicherten Einnahmen, Ausgaben und Wiederholungen.',
       plannedRemaining: 'Geplante Einnahmen minus persönliche und gemeinsame Ausgabenanteile und erfasste Rücklagenbeiträge.',
+      monthClosing: 'Übertrag aus dem Vormonat und selbst eingetragener Rest; in plannedRemaining nicht enthalten.',
       recordedNetCashflow: 'Erfasste Einnahmen, Anbieterzahlungen und interne Ausgleiche; kein Bankkontostand.',
       sharedBalance: 'Aktueller interner Saldo aus gemeinsamen Anbieterzahlungen und Ausgleichen; positiver Betrag bedeutet Guthaben.',
       privacy: 'Enthält Monatsbeträge und Mitgliedsanzeigenamen. Keine Buchungstitel, Kategorien, Notizen, Eintrags-IDs, Gruppen-IDs oder Kontodaten. Wird nur heruntergeladen und nicht automatisch übertragen.',

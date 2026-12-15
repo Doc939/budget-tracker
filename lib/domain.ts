@@ -1,4 +1,4 @@
-import type { Contribution, Entry, Goal, MembershipPeriod, MonthSummary, Occurrence, Share, Snapshot, Transfer } from './types';
+import type { Contribution, Entry, Goal, MembershipPeriod, MonthClosing, MonthSummary, Occurrence, Payment, Share, Snapshot, Transfer } from './types';
 
 const MAX_CENTS = 100_000_000_000;
 export function parseMoney(input: string): number {
@@ -26,6 +26,14 @@ function monthIndex(month: string): number { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test
 function dateInMonth(month: string, day: number): string { const [y, m] = month.split('-').map(Number); return `${month}-${String(Math.min(day, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0')}`; }
 function membersOnDate(periods: MembershipPeriod[] | undefined, date: string): string[] {
   return [...new Set((periods || []).filter(period => period.joined_at.slice(0, 10) <= date && (!period.left_at || period.left_at.slice(0, 10) >= date)).map(period => period.member_id))].sort();
+}
+function weeklyDates(entry: Entry, month: string): string[] {
+  const dates: string[] = []; const end = [entry.end_date, entry.archived_at?.slice(0, 10)].filter(Boolean).sort()[0];
+  const day = new Date(`${entry.date.slice(0, 10)}T12:00:00Z`);
+  const gap = Math.floor((Date.parse(`${month}-01T12:00:00Z`) - day.getTime()) / 86_400_000);
+  if (gap > 0) day.setUTCDate(day.getUTCDate() + Math.ceil(gap / 7) * 7);
+  for (; day.toISOString().slice(0, 7) === month; day.setUTCDate(day.getUTCDate() + 7)) { const date = day.toISOString().slice(0, 10); if (end && date > end) break; dates.push(date); }
+  return dates;
 }
 export function occurrencesForMonth(entry: Entry, month: string, membershipPeriods?: MembershipPeriod[]): Occurrence[] {
   if (entry.payment_schedule?.length) {
@@ -57,6 +65,11 @@ export function occurrencesForMonth(entry: Entry, month: string, membershipPerio
   }
   const delta = monthIndex(month) - monthIndex(entry.date.slice(0, 7));
   if (delta < 0) return [];
+  if (entry.recurrence === 'weekly') return weeklyDates(entry, month).map(date => {
+    const memberIds = entry.allocation_mode === 'all' && entry.scope === 'shared' ? membersOnDate(membershipPeriods, date) : [];
+    const shares = entry.scope !== 'shared' ? [{ member_id: entry.owner_member_id, amount_cents: entry.amount_cents }] : entry.allocation_mode !== 'all' ? entry.shares : memberIds.length ? splitEqual(entry.amount_cents, memberIds) : [];
+    return { entry_id: entry.id, period: month, date, amount_cents: entry.amount_cents, shares, installment: 1, installment_count: 1 };
+  });
   const count = Math.max(1, entry.installment_count || 1);
   const isInstallment = count > 1;
   const cadence = recurrenceIntervalMonths(entry.recurrence);
@@ -128,9 +141,33 @@ export function entryOutstanding(snapshot: Snapshot, entry: Entry, period?: stri
     }
     return Math.max(0, entry.amount_cents - payments.reduce((sum, payment) => sum + payment.amount_cents, 0));
   }
-  if (period) return Math.max(0, occurrencesForMonth(entry, period, snapshot.membership_periods).reduce((sum, occurrence) => sum + occurrence.amount_cents - occurrencePaid(snapshot, entry.id, period, occurrence.occurrence_id), 0));
+  // Wöchentliche Posten haben mehrere Termine je Monat, aber einen gemeinsamen Zahlungstopf.
+  if (period) return Math.max(0, occurrencesForMonth(entry, period, snapshot.membership_periods).reduce((sum, occurrence) => sum + occurrence.amount_cents, 0) - occurrencePaid(snapshot, entry.id, period));
   if (entry.installment_count > 1 || entry.recurrence === 'once') return Math.max(0, entry.amount_cents - snapshot.payments.filter(p => p.entry_id === entry.id && !p.voided_at).reduce((s, p) => s + p.amount_cents, 0));
   return entryOutstanding(snapshot, entry, currentMonth());
+}
+/** Offener Betrag genau dieses Termins. Zahlungen auf Wochentermine decken die ältesten Termine zuerst. */
+export function occurrenceOutstanding(snapshot: Snapshot, entry: Entry, occurrence: Occurrence): number {
+  if (entry.recurrence !== 'weekly') return entryOutstanding(snapshot, entry, occurrence.period, occurrence.occurrence_id);
+  let paid = occurrencePaid(snapshot, entry.id, occurrence.period);
+  for (const item of occurrencesForMonth(entry, occurrence.period, snapshot.membership_periods)) {
+    const rest = Math.max(0, item.amount_cents - paid); paid = Math.max(0, paid - item.amount_cents);
+    if (item.date === occurrence.date) return rest;
+  }
+  return 0;
+}
+/** Ordnet Zahlungen auf Wochentermine der Reihe nach zu und liefert je Zahlung die getragenen Anteile. */
+export function weeklyPaymentShares(snapshot: Snapshot, entry: Entry, period: string): { payment: Payment; shares: Share[] }[] {
+  const open = occurrencesForMonth(entry, period, snapshot.membership_periods).filter(o => o.shares.some(s => s.amount_cents > 0)).map(o => ({ shares: o.shares, left: o.amount_cents }));
+  return snapshot.payments.filter(p => p.entry_id === entry.id && p.period === period && !p.voided_at).sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).map(payment => {
+    let left = payment.amount_cents; const sums = new Map<string, number>();
+    for (const slot of open) {
+      const use = Math.min(left, slot.left); if (!use) continue;
+      slot.left -= use; left -= use;
+      for (const share of splitWeighted(use, slot.shares.map(s => ({ member_id: s.member_id, weight: s.amount_cents })))) sums.set(share.member_id, (sums.get(share.member_id) || 0) + share.amount_cents);
+    }
+    return { payment, shares: [...sums].map(([member_id, amount_cents]) => ({ member_id, amount_cents })) };
+  });
 }
 export function memberBalances(snapshot: Snapshot): Record<string, number> {
   const result = Object.fromEntries(snapshot.members.map(m => [m.id, 0]));
@@ -141,6 +178,13 @@ export function memberBalances(snapshot: Snapshot): Record<string, number> {
       paymentGroups.set(key, { period: payment.period, occurrenceId: payment.occurrence_id });
     }
     for (const { period, occurrenceId } of paymentGroups.values()) {
+      if (entry.recurrence === 'weekly') {
+        for (const { payment, shares } of weeklyPaymentShares(snapshot, entry, period)) {
+          // Nur der Teil zählt, dem auch Anteile gegenüberstehen; so bleibt die Summe aller Salden null.
+          for (const share of shares) { result[payment.member_id] = (result[payment.member_id] || 0) + share.amount_cents; result[share.member_id] = (result[share.member_id] || 0) - share.amount_cents; }
+        }
+        continue;
+      }
       const occurrence = occurrencesForMonth(entry, period, snapshot.membership_periods).find(item => occurrenceId ? item.occurrence_id === occurrenceId : !item.occurrence_id);
       if (!occurrence) continue;
       const payments = snapshot.payments.filter(p => p.entry_id === entry.id && p.period === period && (occurrenceId ? p.occurrence_id === occurrenceId : !p.occurrence_id) && !p.voided_at);
@@ -177,4 +221,21 @@ export function calculateMonth(snapshot: Snapshot, month: string): MonthSummary 
     return row;
   });
   return { month, occurrences, members, income: members.reduce((s, m) => s + m.income, 0), expenses: members.reduce((s, m) => s + m.expenses + m.shared, 0), reserved: members.reduce((s, m) => s + m.reserved, 0), planned_remaining: members.reduce((s, m) => s + m.planned_remaining, 0), cashflow: members.reduce((s, m) => s + m.cashflow, 0) };
+}
+
+export interface FreeMoney { income: number; carry: number; items: number; saved: number; free: number; closing: MonthClosing | null; spent: number }
+export const monthClosing = (snapshot: Snapshot, month: string, memberId: string) => snapshot.month_closings?.find(c => c.month === month && c.member_id === memberId) || null;
+/**
+ * Frei verfügbar = Einnahmen + Rest aus dem Vormonat − eigene Posten − Gespartes.
+ * Das freie Geld gilt als ausgegeben, bis beim Monatsabschluss ein Rest eingetragen wird.
+ */
+export function freeMoney(snapshot: Snapshot, month: string, memberId: string, summary = calculateMonth(snapshot, month)): FreeMoney {
+  const row = summary.members.find(m => m.member_id === memberId);
+  const [year, number] = month.split('-').map(Number);
+  const previous = new Date(Date.UTC(year, number - 2, 15)).toISOString().slice(0, 7);
+  const carry = monthClosing(snapshot, previous, memberId)?.rest_cents || 0;
+  const closing = monthClosing(snapshot, month, memberId);
+  const income = row?.income || 0, items = (row?.expenses || 0) + (row?.shared || 0), saved = row?.reserved || 0;
+  const free = income + carry - items - saved;
+  return { income, carry, items, saved, free, closing, spent: free - (closing?.rest_cents || 0) };
 }

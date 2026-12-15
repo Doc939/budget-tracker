@@ -1,26 +1,15 @@
-export function PwaIconArtwork() {
+// Symbol der Sakinly-Familie: Akzentfläche und flaches weißes Zeichen in drei Helligkeiten.
+// Grün #059669 ist die Sakinly-Farbe für Budget. Das Zeichen liegt im sicheren Bereich für Android-Masken.
+const GREEN = '#059669';
+
+/** rounded: für Browser und Anmeldeseite. Ohne Rundung schneiden iOS und Android die Form selbst zu. */
+export function PwaIconArtwork({ rounded = false }: { rounded?: boolean }) {
   return (
-    <div
-      style={{
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#1e2a4a',
-        borderRadius: '22%',
-      }}
-    >
-      <svg width="70%" height="70%" viewBox="0 0 100 100">
-        <circle cx="50" cy="50" r="44" fill="#e0a526" />
-        <circle cx="50" cy="50" r="36" fill="#f5c542" stroke="#c88a12" strokeWidth="3" />
-        <path
-          d="M64 34a20 20 0 1 0 0 32M28 45h26M28 55h26"
-          fill="none"
-          stroke="#1e2a4a"
-          strokeWidth="7"
-          strokeLinecap="round"
-        />
+    <div style={{ width: '100%', height: '100%', display: 'flex', background: GREEN, borderRadius: rounded ? '22.5%' : 0 }}>
+      <svg width="100%" height="100%" viewBox="0 0 100 100">
+        <path d="M48 23.5V76.5A26.5 26.5 0 0 1 48 23.5Z" fill="#fff" />
+        <path d="M53 23.5A26.5 26.5 0 0 1 79 47.5H53Z" fill="#fff" fillOpacity="0.55" />
+        <path d="M53 52.5H79A26.5 26.5 0 0 1 53 76.5Z" fill="#fff" fillOpacity="0.8" />
       </svg>
     </div>
   );

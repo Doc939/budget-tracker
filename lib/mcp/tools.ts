@@ -8,20 +8,20 @@ import { debtItems, offsetProposal, pairSummaries, partyName, type DebtItem } fr
 import { currentMonth, entryOutstanding, formatMoney, occurrencesForMonth, splitEqual } from '../domain';
 import type { Entry, GroupSummary, Snapshot } from '../types';
 
-type Args = Record<string, unknown>;
+export type Args = Record<string, unknown>;
 export interface ToolResult { text: string; data?: unknown; isError?: boolean }
-const eur = (c: number) => formatMoney(c);
-const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
-const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : undefined;
-const int = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) ? v : undefined;
-const DATE = /^\d{4}-\d{2}-\d{2}$/; const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const eur = (c: number) => formatMoney(c);
+export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());
+export const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : undefined;
+export const int = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) ? v : undefined;
+export const DATE = /^\d{4}-\d{2}-\d{2}$/; export const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 // Deterministische UUID aus dem fachlichen Inhalt: Wiederholungen desselben Auftrags werden serverseitig nicht doppelt gebucht.
-function stableUuid(...parts: unknown[]): string {
+export function stableUuid(...parts: unknown[]): string {
   const h = createHash('sha256').update(JSON.stringify(parts)).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${(8 + (parseInt(h[16], 16) & 3)).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-async function groupSnapshot(client: SupabaseClient, args: Args): Promise<Snapshot> {
+export async function groupSnapshot(client: SupabaseClient, args: Args): Promise<Snapshot> {
   let gid = str(args.group_id);
   if (!gid) {
     const groups = await rpc<GroupSummary[]>(client, 'list_groups');
@@ -37,7 +37,7 @@ function member(s: Snapshot, who: unknown, label: string): string {
   if (hits.length !== 1) throw new Error(`${label}: Mitglied „${name}“ nicht eindeutig gefunden. Mitglieder: ${s.members.map(m => m.name).join(', ')}`);
   return hits[0].id;
 }
-const mName = (s: Snapshot, id: string) => partyName(s, id);
+export const mName = (s: Snapshot, id: string) => partyName(s, id);
 function payStatus(s: Snapshot, e: Entry, period: string) {
   const due = occurrencesForMonth(e, period, s.membership_periods).reduce((t, o) => t + o.amount_cents, 0);
   if (!due) return { due: 0, paid: 0, outstanding: 0, status: 'nicht fällig' };
@@ -52,16 +52,16 @@ function entryView(s: Snapshot, e: Entry, period: string) {
 export const toolDefs = [
   { name: 'list_groups', description: 'Listet die Budget-Gruppen des angemeldeten Kontos.', inputSchema: { type: 'object', properties: {} } },
   { name: 'search_entries', description: 'Sucht Einnahmen/Ausgaben (eigene, gemeinsame; fremde private Titel sind nur für Gruppenverwaltung und Verwalter sichtbar). Liefert IDs zur eindeutigen Identifikation und den Zahlungsstatus (offen/teilweise bezahlt/bezahlt) für den Budgetmonat.', inputSchema: { type: 'object', properties: { group_id: { type: 'string' }, query: { type: 'string' }, kind: { enum: ['income', 'expense'] }, scope: { enum: ['personal', 'shared'] }, month: { type: 'string', description: 'Budgetmonat YYYY-MM (Standard: aktueller Monat)' }, amount_cents: { type: 'integer' }, date: { type: 'string' }, include_archived: { type: 'boolean' } } } },
-  { name: 'save_entry', description: 'Legt eine Einnahme/Ausgabe an oder ändert sie (mit id). Ohne confirm:true nur Vorschau inkl. fehlender Pflichtangaben und Dublettenprüfung. Erst nach Ramis Bestätigung oder bei ausdrücklich beauftragter konkreter Buchung confirm:true setzen. Liest die Buchung nach dem Speichern zurück. Hinweis: legt keine Zahlung an – dafür record_payment.', inputSchema: { type: 'object', required: ['confirm'], properties: {
+  { name: 'save_entry', description: 'Legt eine Einnahme/Ausgabe an oder ändert sie (mit id). Ohne confirm:true nur Vorschau inkl. fehlender Pflichtangaben und Dublettenprüfung. Erst nach Bestätigung durch die Nutzerin oder den Nutzer oder bei ausdrücklich beauftragter konkreter Buchung confirm:true setzen. Liest die Buchung nach dem Speichern zurück. Hinweis: legt keine Zahlung an – dafür record_payment.', inputSchema: { type: 'object', required: ['confirm'], properties: {
     group_id: { type: 'string' }, id: { type: 'string', description: 'Nur beim Ändern' }, kind: { enum: ['income', 'expense'] }, scope: { enum: ['personal', 'shared'] }, title: { type: 'string' }, category: { type: 'string' }, notes: { type: 'string' }, visibility: { enum: ['private', 'group'] },
-    amount_cents: { type: 'integer', description: 'Betrag in ganzen Cent' }, date: { type: 'string', description: 'Fälligkeit/Buchungsdatum YYYY-MM-DD' }, recurrence: { enum: ['once', 'monthly', 'quarterly', 'semiannual', 'yearly'] }, end_date: { type: 'string' }, installment_count: { type: 'integer' },
+    amount_cents: { type: 'integer', description: 'Betrag in ganzen Cent' }, date: { type: 'string', description: 'Fälligkeit/Buchungsdatum YYYY-MM-DD' }, recurrence: { enum: ['once', 'weekly', 'monthly', 'quarterly', 'semiannual', 'yearly'] }, end_date: { type: 'string' }, installment_count: { type: 'integer' },
     for_member: { type: 'string', description: 'Name des Mitglieds (nur Inhaber/Verwalter, neue persönliche Einträge)' }, split: { type: 'object', description: 'Gemeinsame Ausgabe: {equal:[Namen]} oder {shares:[{member, amount_cents}]}' }, allow_duplicate: { type: 'boolean' }, confirm: { type: 'boolean' } } } },
-  { name: 'record_payment', description: 'Erfasst eine tatsächliche Zahlung (auch Teilzahlung) auf eine Buchung: „als bezahlt markieren“. Fälligkeit, Budgetmonat (period) und tatsächliches Zahlungsdatum (date) bleiben getrennt. Ohne amount_cents wird der offene Rest des Budgetmonats gezahlt. Ohne confirm:true nur Vorschau. Wiederholung desselben Auftrags bucht nicht doppelt.', inputSchema: { type: 'object', required: ['entry_id', 'confirm'], properties: { group_id: { type: 'string' }, entry_id: { type: 'string' }, period: { type: 'string', description: 'Budgetmonat YYYY-MM' }, date: { type: 'string', description: 'Tatsächliches Zahlungsdatum' }, amount_cents: { type: 'integer' }, occurrence_id: { type: 'string' }, confirm: { type: 'boolean' } } } },
+  { name: 'record_payment', description: 'Erfasst eine tatsächliche Zahlung (auch Teilzahlung) auf eine Buchung: „als bezahlt markieren“. Fälligkeit, Budgetmonat (period) und tatsächliches Zahlungsdatum (date) bleiben getrennt. Ohne amount_cents wird der offene Rest des Budgetmonats gezahlt. Ohne confirm:true nur Vorschau. Wiederholung desselben Auftrags bucht nicht doppelt.', inputSchema: { type: 'object', required: ['entry_id', 'confirm'], properties: { group_id: { type: 'string' }, entry_id: { type: 'string' }, period: { type: 'string', description: 'Budgetmonat YYYY-MM' }, date: { type: 'string', description: 'Tatsächliches Zahlungsdatum' }, amount_cents: { type: 'integer' }, occurrence_id: { type: 'string' }, repeat_key: { type: 'string', description: 'Nur setzen, wenn dieselbe Zahlung am selben Tag bewusst noch einmal gebucht werden soll, z. B. "2"' }, confirm: { type: 'boolean' } } } },
   { name: 'void_payment', description: 'Storniert eine eigene erfasste Zahlung auf eine Buchung (Historie bleibt mit voided_at erhalten). Ohne payment_id werden die stornierbaren Zahlungen gelistet. Ohne confirm:true nur Vorschau.', inputSchema: { type: 'object', required: ['entry_id', 'confirm'], properties: { group_id: { type: 'string' }, entry_id: { type: 'string' }, payment_id: { type: 'string' }, confirm: { type: 'boolean' } } } },
-  { name: 'debts_overview', description: 'Wer schuldet wem wie viel (Restbeträge nach Verrechnungen und Zahlungen) inkl. Einzelposten mit Datum, Anlass, Ursprungsbetrag, Rest, Status, Rückzahlungstermin. Optional gefiltert auf eine Person. Beispiel: „Was schulde ich Nicole?“', inputSchema: { type: 'object', properties: { group_id: { type: 'string' }, person: { type: 'string' }, include_settled: { type: 'boolean' } } } },
+  { name: 'debts_overview', description: 'Wer schuldet wem wie viel (Restbeträge nach Verrechnungen und Zahlungen) inkl. Einzelposten mit Datum, Anlass, Ursprungsbetrag, Rest, Status, Rückzahlungstermin. Optional gefiltert auf eine Person. Beispiel: „Was schulde ich Sam?“', inputSchema: { type: 'object', properties: { group_id: { type: 'string' }, person: { type: 'string' }, include_settled: { type: 'boolean' } } } },
   { name: 'offset_preview', description: 'Zeigt, was zwischen zwei Mitgliedern verrechnet werden kann: betroffene Posten, Verrechnungsbetrag und verbleibenden Betrag. Ändert nichts.', inputSchema: { type: 'object', required: ['person'], properties: { group_id: { type: 'string' }, person: { type: 'string', description: 'Andere Person; die erste ist das angemeldete Konto oder person_a' }, person_a: { type: 'string' } } } },
   { name: 'apply_offset', description: 'Verrechnet gegenseitige Posten zweier Mitglieder (kein Geldfluss). Vorher offset_preview zeigen und Bestätigung einholen; expected_amount_cents muss zum aktuellen Vorschlag passen.', inputSchema: { type: 'object', required: ['person', 'expected_amount_cents', 'confirm'], properties: { group_id: { type: 'string' }, person: { type: 'string' }, person_a: { type: 'string' }, expected_amount_cents: { type: 'integer' }, date: { type: 'string' }, confirm: { type: 'boolean' } } } },
-  { name: 'record_debt_payment', description: 'Tatsächliche Zahlung zwischen Personen, z. B. „Ich habe Nicole heute 20 € gezahlt“. Mit debt_ref auf genau einen Posten; ohne debt_ref Zahlung des angemeldeten Kontos an to_person (älteste Posten zuerst). Ohne confirm:true nur Vorschau.', inputSchema: { type: 'object', required: ['amount_cents', 'confirm'], properties: { group_id: { type: 'string' }, to_person: { type: 'string' }, debt_ref: { type: 'string' }, amount_cents: { type: 'integer' }, date: { type: 'string' }, confirm: { type: 'boolean' } } } },
+  { name: 'record_debt_payment', description: 'Tatsächliche Zahlung zwischen Personen, z. B. „Ich habe Sam heute 20 € gezahlt“. Mit debt_ref auf genau einen Posten; ohne debt_ref entweder to_person (angemeldetes Konto hat gezahlt) oder from_person (angemeldetes Konto hat Geld bekommen), älteste Posten zuerst. Ohne confirm:true nur Vorschau.', inputSchema: { type: 'object', required: ['amount_cents', 'confirm'], properties: { group_id: { type: 'string' }, to_person: { type: 'string' }, from_person: { type: 'string' }, debt_ref: { type: 'string' }, amount_cents: { type: 'integer' }, date: { type: 'string' }, confirm: { type: 'boolean' } } } },
   { name: 'save_debt', description: 'Legt einen manuellen offenen Posten an (Darlehen, ältere Vereinbarung). Schuldner/Gläubiger: Mitgliedsname oder externe Person. Optional mit Buchung verknüpfen (linked_entry_id) – dann ersetzt er die automatische Forderung aus dieser Buchung. Ohne confirm:true nur Vorschau mit Dublettenprüfung.', inputSchema: { type: 'object', required: ['debtor', 'creditor', 'amount_cents', 'date', 'reason', 'confirm'], properties: { group_id: { type: 'string' }, debtor: { type: 'string' }, creditor: { type: 'string' }, amount_cents: { type: 'integer' }, date: { type: 'string' }, reason: { type: 'string' }, due_date: { type: 'string' }, notes: { type: 'string' }, visibility: { enum: ['group', 'private'] }, linked_entry_id: { type: 'string' }, allow_duplicate: { type: 'boolean' }, confirm: { type: 'boolean' } } } },
 ] as const;
 
@@ -121,15 +121,16 @@ export async function callTool(client: SupabaseClient, name: string, a: Args): P
     if (!st.due) return { text: `„${e.title}“ ist im Budgetmonat ${period} nicht fällig. Nichts gespeichert.`, isError: true };
     const occs = occurrencesForMonth(e, period, s.membership_periods);
     const occurrence_id = str(a.occurrence_id) || (occs.length === 1 ? occs[0].occurrence_id : undefined);
-    if (occs.length > 1 && !occurrence_id) return { text: `Mehrere Fälligkeiten in ${period}; bitte occurrence_id wählen: ${occs.map(o => `${o.occurrence_id} (${o.date}, ${eur(o.amount_cents)})`).join(', ')}`, isError: true };
+    if (occs.length > 1 && !occurrence_id && e.recurrence !== 'weekly') return { text: `Mehrere Fälligkeiten in ${period}; bitte occurrence_id wählen: ${occs.map(o => `${o.occurrence_id} (${o.date}, ${eur(o.amount_cents)})`).join(', ')}`, isError: true };
     const amount = int(a.amount_cents) ?? st.outstanding;
     if (amount <= 0 || amount > st.outstanding) return { text: `Betrag ungültig. Offen in ${period}: ${eur(st.outstanding)} (Status: ${st.status}).`, isError: true };
     const preview = `Zahlung ${eur(amount)} auf „${e.title}“ · Budgetmonat ${period} · gezahlt am ${date} · danach ${amount === st.outstanding ? 'bezahlt' : `teilweise bezahlt, Rest ${eur(st.outstanding - amount)}`}`;
     if (a.confirm !== true) return { text: `VORSCHAU (nicht gespeichert):\n${preview}` };
     const me = s.members.find(m => m.id === s.me)?.user_id;
-    await rpc(client, 'add_payment', { group_id: gid, entry_id: e.id, amount_cents: amount, date, period, ...(occurrence_id ? { occurrence_id } : {}), request_id: stableUuid('pay', me, e.id, period, occurrence_id, amount, date) });
+    await rpc(client, 'add_payment', { group_id: gid, entry_id: e.id, amount_cents: amount, date, period, ...(occurrence_id ? { occurrence_id } : {}), request_id: stableUuid('pay', me, e.id, period, occurrence_id, amount, date, ...(str(a.repeat_key) ? [a.repeat_key] : [])) });
     const fresh = await rpc<Snapshot>(client, 'get_group', { group_id: gid });
     const v = payStatus(fresh, fresh.entries.find(x => x.id === e.id)!, period);
+    if (v.paid === st.paid) return { text: `Diese Zahlung war schon erfasst. Nichts doppelt gebucht (gezahlt ${eur(v.paid)} von ${eur(v.due)}). Für eine zweite gleiche Zahlung repeat_key setzen.`, data: v };
     return { text: `Gespeichert und zurückgelesen: ${e.title} · ${period}: ${v.status} (gezahlt ${eur(v.paid)} von ${eur(v.due)})`, data: v };
   }
 
@@ -180,11 +181,13 @@ export async function callTool(client: SupabaseClient, name: string, a: Args): P
       if (a.confirm !== true) return { text: `VORSCHAU (nicht gespeichert):\n${preview}` };
       await rpc(client, 'add_debt_payment', { group_id: gid, debt_ref: i.ref, amount_cents: amount, date, request_id: stableUuid('debtpay', me, i.ref, amount, date) });
     } else {
-      const to = member(s, a.to_person, 'to_person'); if (to === s.me) throw new Error('Empfänger muss eine andere Person sein.');
-      const open = items.filter(i => i.debtor === s.me && i.creditor === to).reduce((t, i) => t + i.remaining_cents, 0);
-      const preview = `Zahlung ${eur(amount)} von ${mName(s, s.me)} an ${mName(s, to)} am ${date} (tatsächlicher Geldfluss). Offen vorher: ${eur(open)} → danach ${eur(Math.max(0, open - amount))}${amount > open ? ` (Überzahlung ${eur(amount - open)})` : ''}`;
+      if (!str(a.to_person) === !str(a.from_person)) throw new Error('Bitte genau eine Person angeben: to_person (du hast gezahlt) oder from_person (du hast Geld bekommen).');
+      const received = !!str(a.from_person), other = member(s, received ? a.from_person : a.to_person, 'Person'); if (other === s.me) throw new Error('Es muss eine andere Person sein.');
+      const from = received ? other : s.me, to = received ? s.me : other;
+      const open = items.filter(i => i.debtor === from && i.creditor === to).reduce((t, i) => t + i.remaining_cents, 0);
+      const preview = `Zahlung ${eur(amount)} von ${mName(s, from)} an ${mName(s, to)} am ${date} (tatsächlicher Geldfluss). Offen vorher: ${eur(open)} → danach ${eur(Math.max(0, open - amount))}${amount > open ? ` (Überzahlung ${eur(amount - open)})` : ''}`;
       if (a.confirm !== true) return { text: `VORSCHAU (nicht gespeichert):\n${preview}` };
-      await rpc(client, 'add_settlement', { group_id: gid, to_member_id: to, amount_cents: amount, date, request_id: stableUuid('settle', me, to, amount, date) });
+      await rpc(client, 'add_settlement', { group_id: gid, ...(received ? { from_member_id: from } : {}), to_member_id: to, amount_cents: amount, date, request_id: stableUuid('settle', me, ...(received ? [from] : []), to, amount, date) });
     }
     const fresh = await rpc<Snapshot>(client, 'get_group', { group_id: gid });
     return { text: 'Zahlung gespeichert und zurückgelesen.\n' + pairSummaries(debtItems(fresh)).filter(p => p.a === fresh.me || p.b === fresh.me).map(p => p.net_from ? `${mName(fresh, p.net_from)} → ${mName(fresh, p.net_to!)}: ${eur(p.net_cents)}` : `${mName(fresh, p.a)}/${mName(fresh, p.b)} ausgeglichen`).join('\n') };
