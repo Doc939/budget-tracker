@@ -6,6 +6,7 @@ import { rpc, type Action } from '../lib/api';
 import { calculateMonth, currentMonth } from '../lib/domain';
 import type { GroupSummary, Snapshot } from '../lib/types';
 import { InstallAppButton } from '../components/InstallAppButton';
+import { Splash } from '../components/Splash';
 import { Sheet, type SheetPage } from '../components/app/Sheet';
 import { Start } from '../components/app/flow';
 import { useNewGroup } from '../components/app/group';
@@ -57,7 +58,9 @@ function Welcome({ create, signOut, error }: { create: (name: string, member: st
     <div className="acts"><button type="button" className="text" onClick={signOut}>Abmelden</button></div></main>;
 }
 
-export default function BudgetApp() {
+export default function Page() { return <><Splash /><BudgetApp /></>; }
+
+function BudgetApp() {
   const [client, setClient] = useState<SupabaseClient | null>(null); const [configError, setConfigError] = useState('');
   const [session, setSession] = useState<Session | null>(null); const [authReady, setAuthReady] = useState(false); const [recovery, setRecovery] = useState(false);
   const [groups, setGroups] = useState<GroupSummary[]>([]); const [snapshot, setSnapshot] = useState<Snapshot | null>(null); const [loading, setLoading] = useState(false); const [loadError, setLoadError] = useState(''); const [invitePending, setInvitePending] = useState(false);
